@@ -25,8 +25,10 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 app.use(securityHeaders);
-app.use(cors(buildCorsOptions()));
 app.use(express.json({ limit: '64kb' }));
+
+// CORS and rate limiting apply only to API routes, not static assets
+app.use('/api', cors(buildCorsOptions()));
 app.use('/api', createRateLimiter({ windowMs: 60_000, maxRequests: 120 }));
 
 // Health check endpoint (reports Express + PostgreSQL status)
@@ -48,16 +50,21 @@ app.use('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found' });
 });
 
-app.use(errorHandler);
-
-// Serve built frontend static files in production
+// Serve built frontend static files in production (no CORS — same origin)
 if (process.env.NODE_ENV === 'production') {
   const distPath = path.join(__dirname, '../dist');
   app.use(express.static(distPath));
-  app.get(/^(?!\/api).*/, (_req, res) => {
+  // Missing asset files must return 404, not SPA HTML
+  app.use('/assets/*', (_req, res) => {
+    res.status(404).send('Not found');
+  });
+  // SPA fallback for unknown frontend routes
+  app.get(/^(?!\/api|\/assets).*/, (_req, res) => {
     res.sendFile(path.join(distPath, 'index.html'));
   });
 }
+
+app.use(errorHandler);
 
 let server = null;
 
